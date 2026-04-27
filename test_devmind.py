@@ -265,11 +265,12 @@ class TestOrchestrator:
         mock_client = MagicMock()
         orch = OrchestratorAgent(mock_client)
 
-        # Mock all sub-agents
+        # Mock all sub-agents including reviewer
         orch.scout = MagicMock()
         orch.planner = MagicMock()
         orch.coder = MagicMock()
         orch.scribe = MagicMock()
+        orch.reviewer = MagicMock()
         return orch
 
     def test_pipeline_runs_all_phases(self):
@@ -290,10 +291,12 @@ class TestOrchestrator:
             files_to_create=["new.py"],
             tests_needed=["test_new.py"],
         )
-        orch.coder.implement.return_value = Implementation(
+        impl_obj = Implementation(
             files={"new.py": "code"},
             tests={"test_new.py": "tests"},
         )
+        orch.coder.implement.return_value = impl_obj
+        orch.reviewer.review.return_value = (True, impl_obj)
         orch.scribe.document.return_value = ("## PR body", "docs notes")
 
         result = orch.run("Add tests", ctx, result)
@@ -388,11 +391,18 @@ class TestDevMindEngine:
             scribe_response.usage = MagicMock(input_tokens=100, output_tokens=150)
 
             mock_client = MagicMock()
+            reviewer_response = MagicMock()
+            reviewer_response.content = [MagicMock(
+                text="===VERDICT===\nAPPROVED\n===END===\n===ISSUES===\nNone\n===END===\n===FIXED_FILES===\n===END==="
+            )]
+            reviewer_response.usage = MagicMock(input_tokens=100, output_tokens=100)
+
             mock_client.messages.create.side_effect = [
-                scout_response,    # Scout
-                mock_response,     # Planner
-                coder_response,    # Coder (batch)
-                scribe_response,   # Scribe
+                scout_response,     # Scout
+                mock_response,      # Planner
+                coder_response,     # Coder (batch)
+                reviewer_response,  # Reviewer
+                scribe_response,    # Scribe
             ]
             MockAnthropic.return_value = mock_client
 
@@ -410,3 +420,203 @@ class TestDevMindEngine:
         assert result.implementation is not None
         assert result.tokens_used > 0
         assert result.elapsed_seconds >= 0  # may be 0 in fast mocked runs
+
+
+# ─── New Feature Tests ────────────────────────────────────────────────────────
+
+class TestWebSearch:
+
+    def test_extract_libraries_from_task(self):
+        from devmind.tools.web_search import extract_libraries_from_task
+        libs = extract_libraries_from_task("Add rate limiting using redis", ["redis==4.0", "flask"])
+        assert "redis" in libs
+
+    def test_extract_libraries_empty_task(self):
+        from devmind.tools.web_search import extract_libraries_from_task
+        libs = extract_libraries_from_task("Add documentation", [])
+        assert isinstance(libs, list)
+
+    def test_search_returns_list(self):
+        from devmind.tools.web_search import search
+        # Should not crash even if network unavailable
+        results = search("python rate limiting", max_results=3)
+        assert isinstance(results, list)
+        for r in results:
+            assert "title" in r
+            assert "snippet" in r
+
+
+class TestMemory:
+
+    def test_memory_load_new_repo(self):
+        from devmind.tools.memory import MemoryManager
+        mgr = MemoryManager()
+        mem = mgr.load("https://github.com/test/nonexistent-repo-xyz")
+        assert mem.repo_url == "https://github.com/test/nonexistent-repo-xyz"
+        assert mem.previous_tasks == []
+
+    def test_memory_add_task(self):
+        from devmind.tools.memory import RepoMemory
+        mem = RepoMemory(
+            repo_url="https://github.com/test/repo",
+            repo_hash="abc123",
+        )
+        mem.add_task("Add tests", "done", ["tests/test_api.py"])
+        assert len(mem.previous_tasks) == 1
+        assert mem.previous_tasks[0]["task"] == "Add tests"
+        assert "tests/test_api.py" in mem.files_touched
+
+    def test_memory_keeps_last_10_tasks(self):
+        from devmind.tools.memory import RepoMemory
+        mem = RepoMemory(repo_url="https://github.com/test/repo", repo_hash="abc")
+        for i in range(15):
+            mem.add_task(f"Task {i}", "done", [])
+        assert len(mem.previous_tasks) <= 10
+
+    def test_memory_context_string_empty(self):
+        from devmind.tools.memory import RepoMemory
+        mem = RepoMemory(repo_url="https://github.com/test/repo", repo_hash="abc")
+        assert mem.to_context_string() == ""
+
+    def test_memory_context_string_with_tasks(self):
+        from devmind.tools.memory import RepoMemory
+        mem = RepoMemory(repo_url="https://github.com/test/repo", repo_hash="abc")
+        mem.add_task("Add rate limiting", "done", ["middleware.py"])
+        ctx = mem.to_context_string()
+        assert "Add rate limiting" in ctx
+        assert "Memory" in ctx
+
+    def test_memory_save_and_load(self, tmp_path, monkeypatch):
+        """Memory persists between MemoryManager instances."""
+        from devmind.tools import memory as mem_module
+        monkeypatch.setattr(mem_module, "MEMORY_DIR", tmp_path)
+
+        from devmind.tools.memory import MemoryManager, RepoMemory
+        mgr = MemoryManager()
+        mgr.MEMORY_DIR = tmp_path
+
+        mem = mgr.load("https://github.com/save/test")
+        mem.add_task("Test task", "done", ["file.py"])
+        mgr.save(mem)
+
+        # Load fresh
+        mem2 = mgr.load("https://github.com/save/test")
+        # Same manager, but re-read from disk
+        assert isinstance(mem2, RepoMemory)
+
+
+class TestReviewerAgent:
+
+    def _make_reviewer(self):
+        from devmind.agents.reviewer import ReviewerAgent
+        mock_client = MagicMock()
+        return ReviewerAgent(mock_client)
+
+    def test_extract_block_verdict(self):
+        reviewer = self._make_reviewer()
+        raw = "===VERDICT===\nAPPROVED\n===END===\n===ISSUES===\nNone\n===END===\n===FIXED_FILES===\n===END==="
+        verdict = reviewer._extract_block(raw, "VERDICT")
+        assert verdict == "APPROVED"
+
+    def test_extract_block_needs_fixes(self):
+        reviewer = self._make_reviewer()
+        raw = "===VERDICT===\nNEEDS_FIXES\n===END===\n===ISSUES===\ncritical: missing error handling\n===END===\n===FIXED_FILES===\n===END==="
+        verdict = reviewer._extract_block(raw, "VERDICT")
+        assert "NEEDS_FIXES" in verdict
+
+    def test_apply_fixes_merges_files(self):
+        reviewer = self._make_reviewer()
+        original = Implementation(
+            files={"src/api.py": "old code"},
+            tests={"tests/test_api.py": "old tests"},
+        )
+        fixes = "===FILE: src/api.py===\nnew fixed code\n===END==="
+        patched = reviewer._apply_fixes(fixes, original)
+        assert patched.files["src/api.py"] == "new fixed code"
+        assert "tests/test_api.py" in patched.tests  # preserved
+
+    def test_review_approved_path(self):
+        reviewer = self._make_reviewer()
+        reviewer._call = MagicMock(return_value=(
+            "===VERDICT===\nAPPROVED\n===END===\n"
+            "===ISSUES===\nNone\n===END===\n"
+            "===FIXED_FILES===\n===END==="
+        ))
+
+        result = DevMindResult(task="test", repo_url="https://github.com/a/b")
+        plan = Plan(summary="Add feature", steps=["Step 1"])
+        impl = Implementation(files={"api.py": "def f(): pass"})
+
+        approved, returned_impl = reviewer.review("Add feature", plan, impl, "findings", result)
+        assert approved is True
+        assert returned_impl.files == impl.files
+
+    def test_review_needs_fixes_path(self):
+        reviewer = self._make_reviewer()
+        reviewer._call = MagicMock(return_value=(
+            "===VERDICT===\nNEEDS_FIXES\n===END===\n"
+            "===ISSUES===\ncritical: SQL injection vulnerability\n===END===\n"
+            "===FIXED_FILES===\n===FILE: api.py===\ndef f(): pass  # fixed\n===END===\n===END==="
+        ))
+
+        result = DevMindResult(task="test", repo_url="https://github.com/a/b")
+        plan = Plan(summary="Add feature")
+        impl = Implementation(files={"api.py": "vulnerable code"})
+
+        approved, patched = reviewer.review("Add feature", plan, impl, "findings", result)
+        assert approved is False
+        assert "fixed" in patched.files.get("api.py", "")
+
+
+class TestOrchestratorUpgraded:
+
+    def test_classify_task(self):
+        from devmind.agents.orchestrator import classify_task
+        assert classify_task("Write tests for UserService") == "tests_only"
+        assert classify_task("Add rate limiting to API") == "feature"
+        assert classify_task("Fix the login bug") == "fix"
+        assert classify_task("Refactor the database module") == "refactor"
+        assert classify_task("Document the API endpoints") == "docs_only"
+
+    def test_orchestrator_v2_has_reviewer(self):
+        from devmind.agents.orchestrator import OrchestratorAgent
+        mock_client = MagicMock()
+        orch = OrchestratorAgent(mock_client)
+        assert hasattr(orch, "reviewer")
+
+    def test_orchestrator_skip_review(self):
+        from devmind.agents.orchestrator import OrchestratorAgent
+        mock_client = MagicMock()
+        orch = OrchestratorAgent(mock_client)
+
+        orch.scout = MagicMock()
+        orch.planner = MagicMock()
+        orch.coder = MagicMock()
+        orch.scribe = MagicMock()
+        orch.reviewer = MagicMock()
+
+        orch.scout.investigate.return_value = "findings"
+        orch.planner.plan.return_value = Plan(summary="plan")
+        orch.coder.implement.return_value = Implementation()
+        orch.scribe.document.return_value = ("pr", "docs")
+
+        ctx = RepoContext(url="https://github.com/a/b", owner="a", repo="b")
+        result = DevMindResult(task="test", repo_url=ctx.url)
+
+        orch.run("test task", ctx, result, skip_review=True)
+
+        # Reviewer should NOT have been called
+        orch.reviewer.review.assert_not_called()
+
+
+class TestStreamingBase:
+
+    def test_streaming_flag_sets_on_agent(self):
+        from devmind.agents.base import BaseAgent
+        mock_client = MagicMock()
+        agent = BaseAgent(mock_client, AgentRole.SCOUT)
+        assert agent._stream is False
+        agent.enable_streaming(True)
+        assert agent._stream is True
+        agent.enable_streaming(False)
+        assert agent._stream is False

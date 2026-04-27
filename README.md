@@ -1,10 +1,10 @@
 # 🧠 DevMind
 
-**Multi-agent AI system that investigates, plans, codes, and documents — autonomously.**
+**Multi-agent AI system that investigates, plans, implements, reviews, and documents — autonomously.**
 
-Give DevMind a task and a GitHub repository. Five specialized agents collaborate to research the codebase, design a solution, implement production-ready code, write real tests, and generate a Pull Request with full documentation.
+Give DevMind a task and a GitHub repository. Six specialized agents collaborate to research the codebase, search the web for docs and best practices, design a solution, implement production-ready code, validate it with a code review pass, and generate a Pull Request with full documentation.
 
-[![Tests](https://img.shields.io/badge/tests-30%20passed-brightgreen)](#running-tests)
+[![Tests](https://img.shields.io/badge/tests-48%20passed-brightgreen)](#running-tests)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)]()
 [![Powered by](https://img.shields.io/badge/powered%20by-Claude%20Opus-orange)]()
 [![License](https://img.shields.io/badge/license-MIT-green)]()
@@ -14,75 +14,119 @@ Give DevMind a task and a GitHub repository. Five specialized agents collaborate
 ## What it does
 
 ```
-$ devmind run "Add rate limiting to the /api/users endpoint" --repo owner/repo
+$ devmind run "Add rate limiting to the /api/users endpoint" \
+    --repo owner/repo --stream
 
-  🧠 DevMind — Multi-Agent Dev System
-  Scout · Planner · Coder · Scribe
+  🧠 DevMind — Multi-Agent Dev System v2.0
 
-  [ORCHESTRATOR] Starting pipeline for: Add rate limiting to the /api/users endpoint
-  [ORCHESTRATOR] Phase 1/4 — Scout: investigating repo...
-  [SCOUT] Investigating repo: https://github.com/owner/repo
+  Task:   Add rate limiting to the /api/users endpoint
+  Repo:   owner/repo
+  Mode:   streaming
+
+  [ORCHESTRATOR] Task type: feature
+  [ORCHESTRATOR] Phase 1/5 — Scout: investigating...
   [SCOUT] Reading 6 key files...
+  [SCOUT] Searching docs for: redis...
+  [SCOUT] Searching best practices...
   [SCOUT] Research complete.
-  [ORCHESTRATOR] Phase 2/4 — Planner: designing solution...
-  [PLANNER] Plan ready: 4 steps, 2 new files, 1 file to modify. Complexity: medium
-  [ORCHESTRATOR] Phase 3/4 — Coder: implementing...
-  [CODER] Writing middleware/rate_limiter.py...
-  [CODER] Writing tests/test_rate_limiter.py...
+  [ORCHESTRATOR] Phase 2/5 — Planner: designing...
+  [PLANNER] Plan ready: 4 steps · 2 new · 1 modified · complexity=medium
+  [ORCHESTRATOR] Phase 3/5 — Coder: implementing...
+  [CODER]   Writing middleware/rate_limiter.py...
+  [CODER]   Writing tests/test_rate_limiter.py...
   [CODER] Done: 2 source files, 1 test file.
-  [ORCHESTRATOR] Phase 4/4 — Scribe: documenting...
-  [SCRIBE] Documentation complete.
+  [ORCHESTRATOR] Phase 4/5 — Reviewer: validating...
+  [ORCHESTRATOR] ✅ Reviewer: implementation approved.
+  [ORCHESTRATOR] Phase 5/5 — Scribe: documenting...
   [ORCHESTRATOR] ✅ Pipeline complete.
 
-  Status:  done
-  Time:    47.3s
-  Tokens:  8,432
   Files:   2 created/modified
   Tests:   1 test files
+  Time:    52.3s · Tokens: 9,841
 ```
 
 ---
 
-## The 5 agents
+## The 6 agents
 
 ```
-Task: "Add rate limiting to /api/users"
-         │
-         ▼
-  ┌─────────────────────────────────────────┐
-  │         🎯 Orchestrator                  │
-  │  Coordinates the pipeline. Decides       │
-  │  order, handles errors, tracks state.    │
-  └────┬──────┬────────┬──────────┬──────────┘
-       │      │        │          │
-       ▼      ▼        ▼          ▼
-    🔍        📐       💻         📝
-  Scout    Planner   Coder      Scribe
-  ─────    ───────   ─────      ──────
-  Reads    Designs   Writes     Writes
-  the      the       the        the PR
-  repo     plan      code       body
-       │      │        │          │
-       └──────┴────────┴──────────┘
+Task input
+    │
+    ▼
+┌────────────────────────────────────────────────────┐
+│              🎯 Orchestrator                        │
+│  Classifies task · Routes agents · Manages memory  │
+└──┬──────┬──────────┬──────────┬──────────┬──────────┘
+   │      │          │          │          │
+   ▼      ▼          ▼          ▼          ▼
+ 🔍      📐         💻         🔍         📝
+Scout  Planner    Coder    Reviewer    Scribe
+─────  ───────    ─────    ────────    ──────
+Reads  Designs    Writes   Validates   Writes
+repo + solution   code +   code,       PR body
+web    as JSON    tests    auto-fixes  + docs
+   │      │          │          │          │
+   └──────┴──────────┴──────────┴──────────┘
                     │
                     ▼
          PR with code + tests + docs
 ```
 
 ### 🔍 Scout — Research agent
-Reads the repository structure, key files, and README. Identifies architecture patterns, coding conventions, naming styles, and existing test structure. Produces a detailed findings report that all other agents rely on.
+Reads repository structure, key files, and README. Then **searches the web** for library documentation and best practices relevant to the task. Produces a findings report with actual code patterns from the repo plus external research.
 
 ### 📐 Planner — Design agent
-Takes Scout's findings and designs a precise implementation plan: which files to create, which to modify, what tests are needed, and estimated complexity. Outputs structured JSON so Coder has an exact spec to follow.
+Takes Scout's findings and designs a precise implementation plan in structured JSON: exact file paths to create or modify, test specs, and estimated complexity.
 
 ### 💻 Coder — Implementation agent
-Implements the code following the Planner's spec and the repo's exact conventions. Writes complete, production-ready files with proper error handling. Writes real tests with real assertions — no stubs, no `assert True`.
+Implements code following the Planner's spec and the repo's exact conventions. Writes complete files with proper error handling. Writes real tests with real assertions.
+
+### 🔍 Reviewer — Validation agent *(new in v2)*
+Reviews the Coder's output before PR creation. Checks for bugs, security issues, fake tests, missing imports, and convention violations. If critical issues found, generates corrected files automatically.
 
 ### 📝 Scribe — Documentation agent
-Writes the Pull Request body, changelog entry, and inline documentation notes. The PR body includes a summary, a list of changes, testing instructions, and any important notes.
+Writes the Pull Request body, changelog entry, and inline documentation. The PR body includes summary, changes list, testing instructions, and breaking change notes.
 
-### 🎯 Orchestrator — Coordination agent
-Runs the pipeline, passes outputs between agents, tracks token usage and timing, handles errors gracefully, and optionally creates the GitHub branch and PR.
+### 🎯 Orchestrator — Intelligence layer
+Classifies the task type (feature/fix/refactor/tests/docs) to route optimally. Loads memory from previous runs on the same repo. Coordinates all agents and handles errors gracefully.
+
+---
+
+## What's new in v2.0
+
+### Web search for Scout
+Scout now searches the web for library documentation and best practices before writing its findings report. No API key needed — uses DuckDuckGo.
+
+```
+[SCOUT] Searching docs for: redis, fastapi...
+[SCOUT] Searching best practices...
+```
+
+### Reviewer agent (6th agent)
+A dedicated code review pass before the PR is created. Catches security issues, bugs, and fake tests. Can auto-generate fixes for critical issues.
+
+### Memory system
+DevMind remembers previous runs on the same repository. Architecture notes, coding conventions, and previous tasks are stored in `~/.devmind/memory/` and injected into subsequent runs.
+
+```bash
+devmind memory list              # See all repos with stored memory
+devmind memory clear --repo owner/repo  # Clear memory for a repo
+```
+
+### Streaming output
+See each agent's output as it's generated in real time:
+
+```bash
+devmind run "Add tests" --repo owner/repo --stream
+```
+
+### Smart task routing
+The Orchestrator classifies tasks before running:
+- `feature` → full pipeline
+- `tests_only` → Scout + Planner + Coder (tests-focused) + Reviewer
+- `docs_only` → Scout + Scribe
+- `fix` → Scout + Planner + Coder + Reviewer (strict)
+- `refactor` → full pipeline
 
 ---
 
@@ -104,19 +148,21 @@ export GITHUB_TOKEN=ghp_...
 ### Run
 
 ```bash
-# Analyze only — no GitHub calls
+# Dry run — analyze and implement without GitHub calls
 devmind run "Add input validation to the registration form" \
-  --repo owner/repo \
-  --dry-run
+  --repo owner/repo --dry-run
 
-# Full run — analyzes repo and outputs implementation
+# Stream output in real time
 devmind run "Add rate limiting to all API endpoints" \
-  --repo https://github.com/owner/repo
+  --repo owner/repo --stream
 
 # Full run + create a real GitHub PR
 devmind run "Write tests for the authentication module" \
-  --repo owner/repo \
-  --create-pr
+  --repo owner/repo --create-pr
+
+# Skip the Reviewer for faster runs
+devmind run "Fix the typo in README" \
+  --repo owner/repo --skip-review
 ```
 
 ### Python API
@@ -131,16 +177,26 @@ dm = DevMind(
 
 result = dm.run(
     task="Add input validation to the /api/register endpoint",
-    repo="https://github.com/owner/repo",
-    create_pr=True,          # Create a real PR
+    repo="owner/repo",
+    create_pr=True,
+    stream=True,         # Stream output to stdout
+    skip_review=False,   # Run Reviewer agent (default)
 )
 
 print(result.summary())
+
+# Access individual agent outputs
+print(result.scout_findings)
 print(result.plan.summary)
+print(result.plan.steps)
 
 for path, code in result.implementation.files.items():
     print(f"\n--- {path} ---")
     print(code)
+
+# Memory management
+repos = dm.memory_list()        # List repos with memory
+dm.memory_clear("owner/repo")  # Clear memory for a repo
 ```
 
 ---
@@ -152,43 +208,28 @@ devmind/
 │
 ├── devmind/
 │   ├── engine.py               # DevMind class — public API
-│   ├── models.py               # Shared data models (Plan, Implementation, etc.)
+│   ├── models.py               # Shared data models
 │   ├── cli.py                  # CLI entry point
 │   │
 │   ├── agents/
-│   │   ├── base.py             # BaseAgent — wraps Anthropic API calls
-│   │   ├── orchestrator.py     # OrchestratorAgent — runs the pipeline
-│   │   ├── scout.py            # ScoutAgent — investigates the repo
-│   │   ├── planner.py          # PlannerAgent — designs the solution
-│   │   ├── coder.py            # CoderAgent — implements the code
-│   │   └── scribe.py           # ScribeAgent — writes PR and docs
+│   │   ├── base.py             # BaseAgent — streaming + standard LLM calls
+│   │   ├── orchestrator.py     # Smart coordinator with task routing + memory
+│   │   ├── scout.py            # Repo investigation + web search
+│   │   ├── planner.py          # JSON plan generation
+│   │   ├── coder.py            # Code implementation
+│   │   ├── reviewer.py         # NEW: code review + auto-fix
+│   │   └── scribe.py           # PR body + documentation
 │   │
-│   └── providers/
-│       └── github.py           # GitHub API — fetch context, push files, create PR
+│   ├── providers/
+│   │   └── github.py           # GitHub API — fetch context, push, create PR
+│   │
+│   └── tools/
+│       ├── web_search.py       # NEW: DuckDuckGo search (no API key)
+│       └── memory.py           # NEW: persistent JSON memory per repo
 │
 └── tests/
-    └── test_devmind.py         # 30 tests — all run without API keys
+    └── test_devmind.py         # 48 tests — all run without API keys
 ```
-
-### Agent communication
-
-Each agent receives the outputs of all previous agents. No agent is isolated:
-
-```
-Scout.investigate(task, repo_context)
-    → scout_findings: str
-
-Planner.plan(task, scout_findings)
-    → plan: Plan
-
-Coder.implement(task, plan, repo_context, scout_findings)
-    → implementation: Implementation
-
-Scribe.document(task, plan, implementation, scout_findings)
-    → (pr_body: str, docs: str)
-```
-
-The `DevMindResult` object accumulates all outputs, messages, and metadata throughout the run.
 
 ---
 
@@ -197,19 +238,19 @@ The `DevMindResult` object accumulates all outputs, messages, and metadata throu
 ```
 devmind run <task> --repo <repo> [options]
 
-Arguments:
-  task                    Natural language description of what to implement
+  --repo, -r          GitHub repo URL or owner/repo (required)
+  --create-pr         Create a real GitHub Pull Request
+  --branch            Custom branch name (default: devmind/<task-slug>)
+  --dry-run           Skip all GitHub API calls
+  --stream, -s        Stream agent output in real time
+  --skip-review       Skip Reviewer agent (faster)
+  --verbose, -v       Show code previews in output
+  --no-exit-code      Always exit 0
 
-Options:
-  --repo, -r              GitHub repo URL or owner/repo format (required)
-  --create-pr             Create a real GitHub Pull Request
-  --branch                Custom branch name (default: devmind/<task-slug>)
-  --dry-run               Skip all GitHub API calls (run agents only)
-  --anthropic-key         Anthropic API key (or ANTHROPIC_API_KEY env var)
-  --github-token          GitHub token (or GITHUB_TOKEN env var)
-
-devmind agents            List all agents and their roles
-devmind --version         Show version
+devmind agents          List all 6 agents and their roles
+devmind memory list     List repos with stored memory
+devmind memory clear --repo owner/repo
+devmind --version
 ```
 
 ---
@@ -217,88 +258,33 @@ devmind --version         Show version
 ## Python API reference
 
 ```python
-from devmind.engine import DevMind
-from devmind.models import TaskStatus
+result = dm.run(task, repo, create_pr, branch_name, dry_run, stream, skip_review)
 
-dm = DevMind(
-    anthropic_key="...",   # or ANTHROPIC_API_KEY env var
-    github_token="...",    # or GITHUB_TOKEN env var
-)
-
-result = dm.run(
-    task="...",            # What to implement
-    repo="owner/repo",     # GitHub repo
-    create_pr=False,       # Create GitHub PR (default: False)
-    branch_name=None,      # Custom branch (auto-generated if None)
-    dry_run=False,         # Skip GitHub API calls (default: False)
-)
-
-# result fields
-result.status              # TaskStatus.DONE / FAILED / PENDING
-result.scout_findings      # str — Scout's research report
+result.status              # TaskStatus.DONE | FAILED | PENDING
+result.scout_findings      # str — Scout's research + web search results
 result.plan                # Plan object
 result.plan.summary        # str
 result.plan.steps          # list[str]
-result.plan.files_to_create  # list[str]
-result.plan.files_to_modify  # list[str]
+result.plan.files_to_create   # list[str]
+result.plan.files_to_modify   # list[str]
 result.plan.estimated_complexity  # "low" | "medium" | "high"
 result.implementation      # Implementation object
-result.implementation.files  # dict[path, content]
-result.implementation.tests  # dict[path, content]
+result.implementation.files   # dict[path → content]
+result.implementation.tests   # dict[path → content]
 result.pr_body             # str — markdown PR body
 result.documentation       # str — documentation notes
 result.messages            # list[AgentMessage] — full pipeline log
-result.tokens_used         # int — total tokens consumed
-result.elapsed_seconds     # float — total run time
-result.error               # str — error message if failed
-result.summary()           # str — human-readable summary
+result.tokens_used         # int
+result.elapsed_seconds     # float
+result.error               # str
+result.summary()           # human-readable summary string
 ```
-
----
-
-## What tasks work well
-
-DevMind performs best on well-scoped, concrete tasks:
-
-**Good tasks:**
-```
-"Add rate limiting to all API endpoints using Redis"
-"Write pytest tests for the UserService class"
-"Add input validation to the /api/register endpoint"
-"Refactor the database connection to use a connection pool"
-"Add logging to all HTTP requests and responses"
-"Create a health check endpoint at /health"
-"Add pagination to the /api/posts endpoint"
-"Extract the email sending logic into a dedicated service class"
-```
-
-**Less suitable:**
-```
-"Redesign the entire architecture"     ← too broad
-"Make the app faster"                  ← too vague
-"Fix all the bugs"                     ← no specific target
-```
-
-The more specific the task, the better the output.
-
----
-
-## How it handles large repos
-
-For large codebases, Scout reads selectively:
-- Top-level directory tree (max 40 files shown)
-- Key configuration files: `pyproject.toml`, `requirements.txt`, `package.json`, `Dockerfile`
-- CI/CD workflows: `.github/workflows/*.yml`
-- README and CONTRIBUTING guides
-- Recent commit messages (last 5)
-
-This keeps context focused and avoids token exhaustion on huge monorepos.
 
 ---
 
 ## Running tests
 
-All 30 tests run without any API keys — they use mocked Anthropic responses.
+All 48 tests run without API keys — they use mocked Anthropic responses.
 
 ```bash
 git clone https://github.com/cdelhierro5/devmind
@@ -307,15 +293,40 @@ pip install -e .
 pytest tests/ -v
 ```
 
+**Test coverage:**
+- Models, data flow, message logging
+- GitHub URL parsing, diff parsing
+- Planner JSON parsing and fallback handling
+- Coder file block parsing, test routing, content cleaning
+- Scribe block extraction, fallback PR body
+- Reviewer verdict parsing, auto-fix application, approved/rejected paths
+- Orchestrator full pipeline, error handling, skip_review flag, task classification
+- Scout web search library extraction
+- Memory: save/load, task history, context string generation
+- Streaming flag propagation through BaseAgent
+- DevMind engine: dry run, end-to-end with mocked LLM
+
+---
+
+## What tasks work best
+
+**Good tasks (specific and scoped):**
 ```
-30 tests covering:
-- Models: DevMindResult, Plan, Implementation, AgentMessage
-- GitHub provider: URL parsing, diff parsing
-- Planner: JSON parsing, fallback handling
-- Coder: file block parsing, test routing, content cleaning
-- Scribe: block extraction, fallback PR body
-- Orchestrator: full pipeline, error handling, agent coordination
-- DevMind engine: dry run, API key validation, end-to-end flow
+"Add Redis-based rate limiting to all API endpoints"
+"Write pytest tests for the UserService class"
+"Add JWT authentication to the /api/login endpoint"
+"Refactor database.py to use a connection pool"
+"Add request/response logging middleware"
+"Create a /health endpoint with uptime and version info"
+"Add pagination to the /api/posts endpoint"
+"Extract email sending logic into a dedicated EmailService class"
+```
+
+**Less suitable (too vague):**
+```
+"Make the app better"
+"Fix all bugs"
+"Redesign the architecture"
 ```
 
 ---
@@ -323,7 +334,7 @@ pytest tests/ -v
 ## Requirements
 
 - Python 3.11+
-- `anthropic` (the only runtime dependency)
+- `anthropic` — the only runtime dependency
 - Anthropic API key (Claude Opus)
 - GitHub token (for repo access and PR creation)
 
@@ -331,41 +342,31 @@ pytest tests/ -v
 pip install anthropic
 ```
 
----
-
-## Configuration
-
-| Variable | Description | Required |
-|---|---|---|
-| `ANTHROPIC_API_KEY` | Anthropic API key | Yes |
-| `GITHUB_TOKEN` | GitHub personal access token | For repo access / PR creation |
-
-GitHub token needs: `repo` scope (for private repos) or `public_repo` (for public repos).
+GitHub token needs `repo` scope for private repos or `public_repo` for public.
 
 ---
 
 ## Roadmap
 
-- [ ] **Streaming output** — see agent responses in real time as they're generated
-- [ ] **GitLab support** — same workflow for GitLab merge requests
-- [ ] **Memory** — agents remember previous runs on the same repo
 - [ ] **Interactive mode** — review and edit the plan before Coder runs
+- [ ] **GitLab support** — same workflow for GitLab merge requests
 - [ ] **Multi-file context** — Scout reads full file contents, not just structure
-- [ ] **Web search** — Scout searches the web for library docs and best practices
 - [ ] **Self-healing** — if tests fail, Coder retries with the error as context
+- [ ] **Parallel Coder** — implement multiple files concurrently
+- [ ] **GitHub Issues integration** — run DevMind directly from an issue number
 
 ---
 
 ## Contributing
 
+New agents, providers, and task examples are especially welcome.
+
 ```bash
 git clone https://github.com/cdelhierro5/devmind
 cd devmind
 pip install -e .
-pytest tests/ -v   # All 30 should pass
+pytest tests/ -v   # 48 should pass
 ```
-
-New agents, providers (GitLab, Bitbucket), and task examples are especially welcome.
 
 ## License
 

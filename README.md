@@ -4,7 +4,7 @@
 
 Give DevMind a task and a GitHub repository. Six specialized agents collaborate to research the codebase, search the web for docs and best practices, design a solution, implement production-ready code, validate it with a code review pass, and generate a Pull Request with full documentation.
 
-[![Tests](https://img.shields.io/badge/tests-48%20passed-brightgreen)](#running-tests)
+[![CI](https://github.com/cdelhierro5/devmind/actions/workflows/ci.yml/badge.svg)](https://github.com/cdelhierro5/devmind/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue)]()
 [![Powered by](https://img.shields.io/badge/powered%20by-Claude%20Opus-orange)]()
 [![License](https://img.shields.io/badge/license-MIT-green)]()
